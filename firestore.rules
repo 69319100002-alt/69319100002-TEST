@@ -1,0 +1,889 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Default-Deny Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // =========================================================================
+    // Global Primitives & Identity Helpers
+    // =========================================================================
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isVerified() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerified() && request.auth.token.email == '69319100002@intrachai.ac.th';
+    }
+
+    function hasUserDoc() {
+      return exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function userDoc() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin() || (isVerified() && hasUserDoc() && userDoc().role == 'ADMIN' && userDoc().status == 'active');
+    }
+
+    function isActiveUser() {
+      return isAdmin() || (isVerified() && hasUserDoc() && userDoc().status == 'active');
+    }
+
+    function canAccessWarehouse(warehouseId) {
+      return isAdmin() || (
+        isActiveUser() && (
+          userDoc().canAccessAllWarehouses == true ||
+          warehouseId in userDoc().allowedWarehouseIds
+        )
+      );
+    }
+
+    function hasPermission(perm) {
+      return isAdmin() || (isActiveUser() && userDoc().permissions[perm] == true);
+    }
+
+    function isNonEmptyStr(val, maxLen) {
+      return val is string && val.size() >= 1 && val.size() <= maxLen;
+    }
+
+    function isOptStr(val, maxLen) {
+      return val is string && val.size() <= maxLen;
+    }
+
+    // =========================================================================
+    // Entity Validation Blueprints (Anti-Update-Gap)
+    // =========================================================================
+    function isValidPermissionsMap(p) {
+      return p is map &&
+        p.keys().hasAll([
+          'canViewProducts', 'canManageProducts',
+          'canStockIn', 'canStockOut',
+          'canTransfer', 'canApproveTransfer',
+          'canStockCount', 'canAdjustStock',
+          'canViewReports'
+        ]) &&
+        p.keys().hasOnly([
+          'canViewProducts', 'canManageProducts',
+          'canStockIn', 'canStockOut',
+          'canTransfer', 'canApproveTransfer',
+          'canStockCount', 'canAdjustStock',
+          'canViewReports'
+        ]) &&
+        p.canViewProducts is bool &&
+        p.canManageProducts is bool &&
+        p.canStockIn is bool &&
+        p.canStockOut is bool &&
+        p.canTransfer is bool &&
+        p.canApproveTransfer is bool &&
+        p.canStockCount is bool &&
+        p.canAdjustStock is bool &&
+        p.canViewReports is bool;
+    }
+
+    function isValidUser(data) {
+      return data.keys().hasAll([
+        'uid', 'email', 'displayName', 'role', 'status',
+        'canAccessAllWarehouses', 'allowedWarehouseIds', 'permissions',
+        'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'uid', 'email', 'displayName', 'role', 'status',
+        'department', 'phone', 'canAccessAllWarehouses',
+        'allowedWarehouseIds', 'permissions', 'claimedInviteId',
+        'createdAt', 'updatedAt'
+      ]) &&
+      isValidId(data.uid) &&
+      isNonEmptyStr(data.email, 160) &&
+      isNonEmptyStr(data.displayName, 120) &&
+      data.role in ['ADMIN', 'STAFF'] &&
+      data.status in ['active', 'inactive', 'pending'] &&
+      (!('department' in data) || isOptStr(data.department, 100)) &&
+      (!('phone' in data) || isOptStr(data.phone, 40)) &&
+      (!('claimedInviteId' in data) || isValidId(data.claimedInviteId)) &&
+      data.canAccessAllWarehouses is bool &&
+      data.allowedWarehouseIds is list &&
+      data.allowedWarehouseIds.size() <= 50 &&
+      (data.allowedWarehouseIds.size() == 0 || isValidId(data.allowedWarehouseIds[0])) &&
+      isValidPermissionsMap(data.permissions) &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidUserInvite(data) {
+      return data.keys().hasAll([
+        'email', 'displayName', 'role', 'canAccessAllWarehouses',
+        'allowedWarehouseIds', 'permissions', 'createdBy', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'email', 'displayName', 'role', 'department', 'phone',
+        'canAccessAllWarehouses', 'allowedWarehouseIds', 'permissions',
+        'createdBy', 'createdAt', 'updatedAt'
+      ]) &&
+      isNonEmptyStr(data.email, 160) &&
+      isNonEmptyStr(data.displayName, 120) &&
+      data.role in ['ADMIN', 'STAFF'] &&
+      (!('department' in data) || isOptStr(data.department, 100)) &&
+      (!('phone' in data) || isOptStr(data.phone, 40)) &&
+      data.canAccessAllWarehouses is bool &&
+      data.allowedWarehouseIds is list &&
+      data.allowedWarehouseIds.size() <= 50 &&
+      (data.allowedWarehouseIds.size() == 0 || isValidId(data.allowedWarehouseIds[0])) &&
+      isValidPermissionsMap(data.permissions) &&
+      isValidId(data.createdBy) &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidProduct(data) {
+      return data.keys().hasAll([
+        'productId', 'productCode', 'barcode', 'qrCode', 'productName',
+        'categoryId', 'productType', 'unit', 'costPrice', 'minimumStock',
+        'status', 'createdBy', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'productId', 'productCode', 'barcode', 'qrCode', 'productName',
+        'description', 'categoryId', 'productType', 'unit', 'costPrice',
+        'sellingPrice', 'minimumStock', 'imageUrl', 'status',
+        'createdBy', 'createdAt', 'updatedAt'
+      ]) &&
+      isValidId(data.productId) &&
+      isNonEmptyStr(data.productCode, 64) &&
+      isOptStr(data.barcode, 128) &&
+      isOptStr(data.qrCode, 256) &&
+      isNonEmptyStr(data.productName, 200) &&
+      (!('description' in data) || isOptStr(data.description, 1000)) &&
+      isValidId(data.categoryId) &&
+      data.productType in ['Raw Material', 'Finished Goods', 'Semi-Finished Goods', 'Spare Parts', 'Consumables', 'Equipment'] &&
+      isNonEmptyStr(data.unit, 40) &&
+      data.costPrice is number && data.costPrice >= 0 &&
+      (!('sellingPrice' in data) || (data.sellingPrice is number && data.sellingPrice >= 0)) &&
+      data.minimumStock is number && data.minimumStock >= 0 &&
+      (!('imageUrl' in data) || isOptStr(data.imageUrl, 1000)) &&
+      data.status in ['active', 'inactive'] &&
+      isValidId(data.createdBy) &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidCategory(data) {
+      return data.keys().hasAll(['categoryId', 'categoryCode', 'categoryName', 'status', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['categoryId', 'categoryCode', 'categoryName', 'description', 'status', 'createdAt', 'updatedAt']) &&
+        isValidId(data.categoryId) &&
+        isNonEmptyStr(data.categoryCode, 40) &&
+        isNonEmptyStr(data.categoryName, 120) &&
+        (!('description' in data) || isOptStr(data.description, 500)) &&
+        data.status in ['active', 'inactive'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidWarehouse(data) {
+      return data.keys().hasAll(['warehouseId', 'warehouseCode', 'warehouseName', 'status', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['warehouseId', 'warehouseCode', 'warehouseName', 'address', 'description', 'manager', 'status', 'createdAt', 'updatedAt']) &&
+        isValidId(data.warehouseId) &&
+        isNonEmptyStr(data.warehouseCode, 40) &&
+        isNonEmptyStr(data.warehouseName, 160) &&
+        (!('address' in data) || isOptStr(data.address, 400)) &&
+        (!('description' in data) || isOptStr(data.description, 500)) &&
+        (!('manager' in data) || isOptStr(data.manager, 120)) &&
+        data.status in ['active', 'inactive'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidWarehouseLocation(data) {
+      return data.keys().hasAll(['locationId', 'warehouseId', 'locationCode', 'locationName', 'status', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['locationId', 'warehouseId', 'locationCode', 'locationName', 'zone', 'shelf', 'description', 'status', 'createdAt', 'updatedAt']) &&
+        isValidId(data.locationId) &&
+        isValidId(data.warehouseId) &&
+        isNonEmptyStr(data.locationCode, 64) &&
+        isNonEmptyStr(data.locationName, 160) &&
+        (!('zone' in data) || isOptStr(data.zone, 80)) &&
+        (!('shelf' in data) || isOptStr(data.shelf, 80)) &&
+        (!('description' in data) || isOptStr(data.description, 500)) &&
+        data.status in ['active', 'inactive'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidInventory(data) {
+      return data.keys().hasAll([
+        'productId', 'warehouseId', 'locationId',
+        'quantity', 'reservedQuantity', 'availableQuantity',
+        'minimumStock', 'lastTransactionId', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'productId', 'warehouseId', 'locationId',
+        'quantity', 'reservedQuantity', 'availableQuantity',
+        'minimumStock', 'lastTransactionId', 'updatedAt'
+      ]) &&
+      isValidId(data.productId) &&
+      isValidId(data.warehouseId) &&
+      isValidId(data.locationId) &&
+      data.quantity is number && data.quantity >= 0 &&
+      data.reservedQuantity is number && data.reservedQuantity >= 0 &&
+      data.availableQuantity is number && data.availableQuantity >= 0 &&
+      data.availableQuantity == data.quantity - data.reservedQuantity &&
+      data.minimumStock is number && data.minimumStock >= 0 &&
+      isValidId(data.lastTransactionId) &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidStockTransaction(data) {
+      return data.keys().hasAll([
+        'transactionId', 'documentNumber', 'idempotencyKey', 'transactionType',
+        'productId', 'warehouseId', 'locationId',
+        'quantityIn', 'quantityOut', 'previousBalance', 'newBalance',
+        'performedBy', 'performedByName', 'createdAt'
+      ]) &&
+      data.keys().hasOnly([
+        'transactionId', 'documentNumber', 'idempotencyKey', 'transactionType',
+        'productId', 'productCode', 'productName',
+        'warehouseId', 'warehouseName', 'locationId', 'locationName',
+        'quantityIn', 'quantityOut', 'previousBalance', 'newBalance',
+        'unit', 'unitCost', 'lotNumber', 'manufacturedDate', 'expiryDate',
+        'supplierId', 'department', 'purpose', 'referenceDocId',
+        'performedBy', 'performedByName', 'note', 'attachmentUrl', 'createdAt'
+      ]) &&
+      isValidId(data.transactionId) &&
+      isNonEmptyStr(data.documentNumber, 64) &&
+      isNonEmptyStr(data.idempotencyKey, 128) &&
+      data.transactionType in ['STOCK_IN', 'STOCK_OUT', 'TRANSFER_OUT', 'TRANSFER_IN', 'STOCK_ADJUSTMENT', 'STOCK_COUNT'] &&
+      isValidId(data.productId) &&
+      (!('productCode' in data) || isOptStr(data.productCode, 64)) &&
+      (!('productName' in data) || isOptStr(data.productName, 200)) &&
+      isValidId(data.warehouseId) &&
+      (!('warehouseName' in data) || isOptStr(data.warehouseName, 160)) &&
+      isValidId(data.locationId) &&
+      (!('locationName' in data) || isOptStr(data.locationName, 160)) &&
+      data.quantityIn is number && data.quantityIn >= 0 &&
+      data.quantityOut is number && data.quantityOut >= 0 &&
+      data.previousBalance is number && data.previousBalance >= 0 &&
+      data.newBalance is number && data.newBalance >= 0 &&
+      (!('unit' in data) || isOptStr(data.unit, 40)) &&
+      (!('unitCost' in data) || (data.unitCost is number && data.unitCost >= 0)) &&
+      (!('lotNumber' in data) || isOptStr(data.lotNumber, 80)) &&
+      (!('manufacturedDate' in data) || isOptStr(data.manufacturedDate, 32)) &&
+      (!('expiryDate' in data) || isOptStr(data.expiryDate, 32)) &&
+      (!('supplierId' in data) || isOptStr(data.supplierId, 128)) &&
+      (!('department' in data) || isOptStr(data.department, 120)) &&
+      (!('purpose' in data) || isOptStr(data.purpose, 300)) &&
+      (!('referenceDocId' in data) || isOptStr(data.referenceDocId, 128)) &&
+      isValidId(data.performedBy) &&
+      isNonEmptyStr(data.performedByName, 120) &&
+      (!('note' in data) || isOptStr(data.note, 500)) &&
+      (!('attachmentUrl' in data) || isOptStr(data.attachmentUrl, 1000)) &&
+      data.createdAt is timestamp;
+    }
+
+    function isValidStockTransfer(data) {
+      return data.keys().hasAll([
+        'transferId', 'documentNumber', 'sourceWarehouseId', 'destinationWarehouseId',
+        'transferDate', 'items', 'requestedBy', 'requestedByName', 'status',
+        'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'transferId', 'documentNumber', 'sourceWarehouseId', 'sourceWarehouseName',
+        'destinationWarehouseId', 'destinationWarehouseName', 'transferDate', 'items',
+        'requestedBy', 'requestedByName', 'approvedBy', 'shippedBy',
+        'receivedBy', 'receivedByName', 'status', 'note', 'createdAt', 'updatedAt'
+      ]) &&
+      isValidId(data.transferId) &&
+      isNonEmptyStr(data.documentNumber, 64) &&
+      isValidId(data.sourceWarehouseId) &&
+      isValidId(data.destinationWarehouseId) &&
+      data.sourceWarehouseId != data.destinationWarehouseId &&
+      (!('sourceWarehouseName' in data) || isOptStr(data.sourceWarehouseName, 160)) &&
+      (!('destinationWarehouseName' in data) || isOptStr(data.destinationWarehouseName, 160)) &&
+      isNonEmptyStr(data.transferDate, 32) &&
+      data.items is list && data.items.size() >= 1 && data.items.size() <= 50 &&
+      data.items[0] is map &&
+      isValidId(data.requestedBy) &&
+      isNonEmptyStr(data.requestedByName, 120) &&
+      (!('approvedBy' in data) || isOptStr(data.approvedBy, 128)) &&
+      (!('shippedBy' in data) || isOptStr(data.shippedBy, 128)) &&
+      (!('receivedBy' in data) || isOptStr(data.receivedBy, 128)) &&
+      (!('receivedByName' in data) || isOptStr(data.receivedByName, 120)) &&
+      data.status in ['Draft', 'Pending', 'Approved', 'In Transit', 'Completed', 'Rejected', 'Cancelled'] &&
+      (!('note' in data) || isOptStr(data.note, 500)) &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidStockCount(data) {
+      return data.keys().hasAll([
+        'countId', 'documentNumber', 'warehouseId', 'countDate', 'items',
+        'status', 'createdBy', 'createdByName', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'countId', 'documentNumber', 'warehouseId', 'warehouseName',
+        'countDate', 'items', 'status', 'createdBy', 'createdByName',
+        'approvedBy', 'approvedByName', 'note', 'createdAt', 'updatedAt'
+      ]) &&
+      isValidId(data.countId) &&
+      isNonEmptyStr(data.documentNumber, 64) &&
+      isValidId(data.warehouseId) &&
+      (!('warehouseName' in data) || isOptStr(data.warehouseName, 160)) &&
+      isNonEmptyStr(data.countDate, 32) &&
+      data.items is list && data.items.size() >= 1 && data.items.size() <= 100 &&
+      data.items[0] is map &&
+      data.status in ['Draft', 'Submitted', 'Approved', 'Rejected'] &&
+      isValidId(data.createdBy) &&
+      isNonEmptyStr(data.createdByName, 120) &&
+      (!('approvedBy' in data) || isOptStr(data.approvedBy, 128)) &&
+      (!('approvedByName' in data) || isOptStr(data.approvedByName, 120)) &&
+      (!('note' in data) || isOptStr(data.note, 500)) &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidSupplier(data) {
+      return data.keys().hasAll(['supplierId', 'supplierCode', 'supplierName', 'status', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['supplierId', 'supplierCode', 'supplierName', 'contactPerson', 'phone', 'email', 'address', 'taxId', 'note', 'status', 'createdAt', 'updatedAt']) &&
+        isValidId(data.supplierId) &&
+        isNonEmptyStr(data.supplierCode, 40) &&
+        isNonEmptyStr(data.supplierName, 200) &&
+        (!('contactPerson' in data) || isOptStr(data.contactPerson, 120)) &&
+        (!('phone' in data) || isOptStr(data.phone, 40)) &&
+        (!('email' in data) || isOptStr(data.email, 160)) &&
+        (!('address' in data) || isOptStr(data.address, 400)) &&
+        (!('taxId' in data) || isOptStr(data.taxId, 32)) &&
+        (!('note' in data) || isOptStr(data.note, 500)) &&
+        data.status in ['active', 'inactive'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidNotification(data) {
+      return data.keys().hasAll(['notificationId', 'type', 'title', 'message', 'severity', 'readBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['notificationId', 'type', 'title', 'message', 'severity', 'productId', 'warehouseId', 'referenceId', 'readBy', 'createdAt', 'updatedAt']) &&
+        isValidId(data.notificationId) &&
+        data.type in ['LOW_STOCK', 'OUT_OF_STOCK', 'TRANSFER_PENDING', 'STOCK_COUNT_PENDING', 'SYSTEM'] &&
+        isNonEmptyStr(data.title, 200) &&
+        isNonEmptyStr(data.message, 500) &&
+        data.severity in ['info', 'warning', 'critical'] &&
+        (!('productId' in data) || isOptStr(data.productId, 128)) &&
+        (!('warehouseId' in data) || isOptStr(data.warehouseId, 128)) &&
+        (!('referenceId' in data) || isOptStr(data.referenceId, 128)) &&
+        data.readBy is list && data.readBy.size() <= 100 &&
+        (data.readBy.size() == 0 || isValidId(data.readBy[0])) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll(['auditId', 'userId', 'userName', 'action', 'collectionName', 'documentId', 'description', 'createdAt']) &&
+        data.keys().hasOnly(['auditId', 'userId', 'userName', 'action', 'collectionName', 'documentId', 'oldData', 'newData', 'description', 'createdAt']) &&
+        isValidId(data.auditId) &&
+        isValidId(data.userId) &&
+        isNonEmptyStr(data.userName, 120) &&
+        isNonEmptyStr(data.action, 64) &&
+        isNonEmptyStr(data.collectionName, 64) &&
+        isNonEmptyStr(data.documentId, 128) &&
+        (!('oldData' in data) || data.oldData is map) &&
+        (!('newData' in data) || data.newData is map) &&
+        isNonEmptyStr(data.description, 500) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidSettings(data) {
+      return data.keys().hasAll([
+        'factoryName', 'docPrefixIn', 'docPrefixOut', 'docPrefixTransfer', 'docPrefixCount',
+        'units', 'currency', 'dateFormat', 'lowStockAlertEnabled',
+        'requireTransferApproval', 'requireCountApproval', 'updatedBy', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'factoryName', 'logoUrl', 'address', 'phone',
+        'docPrefixIn', 'docPrefixOut', 'docPrefixTransfer', 'docPrefixCount',
+        'units', 'currency', 'dateFormat', 'lowStockAlertEnabled',
+        'requireTransferApproval', 'requireCountApproval', 'reportFooterNote',
+        'updatedBy', 'updatedAt'
+      ]) &&
+      isNonEmptyStr(data.factoryName, 200) &&
+      (!('logoUrl' in data) || isOptStr(data.logoUrl, 1000)) &&
+      (!('address' in data) || isOptStr(data.address, 400)) &&
+      (!('phone' in data) || isOptStr(data.phone, 40)) &&
+      isNonEmptyStr(data.docPrefixIn, 16) &&
+      isNonEmptyStr(data.docPrefixOut, 16) &&
+      isNonEmptyStr(data.docPrefixTransfer, 16) &&
+      isNonEmptyStr(data.docPrefixCount, 16) &&
+      data.units is list && data.units.size() >= 1 && data.units.size() <= 50 &&
+      isNonEmptyStr(data.units[0], 40) &&
+      isNonEmptyStr(data.currency, 16) &&
+      isNonEmptyStr(data.dateFormat, 32) &&
+      data.lowStockAlertEnabled is bool &&
+      data.requireTransferApproval is bool &&
+      data.requireCountApproval is bool &&
+      (!('reportFooterNote' in data) || isOptStr(data.reportFooterNote, 300)) &&
+      isValidId(data.updatedBy) &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidCounter(data) {
+      return data.keys().hasAll(['seq', 'updatedAt']) &&
+        data.keys().hasOnly(['seq', 'updatedAt']) &&
+        data.seq is number && data.seq >= 1 &&
+        data.updatedAt is timestamp;
+    }
+
+    // =========================================================================
+    // Collection Rules
+    // =========================================================================
+
+    // 1. Users (PII Isolation & Zero-Privilege-Escalation)
+    match /users/{userId} {
+      allow get: if isVerified() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+      allow list: if isVerified() && (isAdmin() || resource.data.uid == request.auth.uid);
+
+      allow create: if isVerified() &&
+        isValidId(userId) &&
+        isValidUser(incoming()) &&
+        incoming().uid == userId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time && (
+          isAdmin() || (
+            request.auth.uid == userId &&
+            incoming().email == request.auth.token.email && (
+              (isBootstrappedAdmin() && incoming().role == 'ADMIN' && incoming().status == 'active') ||
+              (
+                'claimedInviteId' in incoming() &&
+                exists(/databases/$(database)/documents/user_invites/$(incoming().claimedInviteId)) &&
+                get(/databases/$(database)/documents/user_invites/$(incoming().claimedInviteId)).data.email == request.auth.token.email &&
+                get(/databases/$(database)/documents/user_invites/$(incoming().claimedInviteId)).data.role == incoming().role &&
+                get(/databases/$(database)/documents/user_invites/$(incoming().claimedInviteId)).data.allowedWarehouseIds == incoming().allowedWarehouseIds &&
+                get(/databases/$(database)/documents/user_invites/$(incoming().claimedInviteId)).data.canAccessAllWarehouses == incoming().canAccessAllWarehouses &&
+                get(/databases/$(database)/documents/user_invites/$(incoming().claimedInviteId)).data.permissions == incoming().permissions &&
+                incoming().status == 'active'
+              ) ||
+              (
+                !('claimedInviteId' in incoming()) &&
+                incoming().role == 'STAFF' &&
+                incoming().status == 'pending' &&
+                incoming().canAccessAllWarehouses == false &&
+                incoming().allowedWarehouseIds.size() == 0
+              )
+            )
+          )
+        );
+
+      allow update: if isVerified() &&
+        isValidId(userId) &&
+        isValidUser(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().email == existing().email &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() || (
+            request.auth.uid == userId &&
+            incoming().role == existing().role &&
+            incoming().status == existing().status &&
+            incoming().canAccessAllWarehouses == existing().canAccessAllWarehouses &&
+            incoming().allowedWarehouseIds == existing().allowedWarehouseIds &&
+            incoming().permissions == existing().permissions &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'department', 'phone', 'updatedAt'])
+          )
+        );
+
+      allow delete: if false;
+    }
+
+    // 2. User Invites
+    match /user_invites/{inviteId} {
+      allow get: if isVerified() && isValidId(inviteId) && (isAdmin() || existing().email == request.auth.token.email);
+      allow list: if isVerified() && (isAdmin() || resource.data.email == request.auth.token.email);
+      allow create: if isAdmin() &&
+        isValidId(inviteId) &&
+        isValidUserInvite(incoming()) &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isAdmin() &&
+        isValidId(inviteId) &&
+        isValidUserInvite(incoming()) &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(inviteId);
+    }
+
+    // 3. Products (Deactivate instead of Delete)
+    match /products/{productId} {
+      allow get: if isActiveUser() && isValidId(productId);
+      allow list: if isActiveUser() && resource.data.status in ['active', 'inactive'];
+      allow create: if isActiveUser() &&
+        hasPermission('canManageProducts') &&
+        isValidId(productId) &&
+        isValidProduct(incoming()) &&
+        incoming().productId == productId &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        exists(/databases/$(database)/documents/categories/$(incoming().categoryId));
+      allow update: if isActiveUser() &&
+        hasPermission('canManageProducts') &&
+        isValidId(productId) &&
+        isValidProduct(incoming()) &&
+        incoming().productId == existing().productId &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'productCode', 'barcode', 'qrCode', 'productName', 'description',
+            'categoryId', 'productType', 'unit', 'costPrice', 'sellingPrice',
+            'minimumStock', 'imageUrl', 'status', 'updatedAt'
+          ])
+        );
+      allow delete: if false;
+    }
+
+    // 4. Categories
+    match /categories/{categoryId} {
+      allow get: if isActiveUser() && isValidId(categoryId);
+      allow list: if isActiveUser() && resource.data.status in ['active', 'inactive'];
+      allow create: if isAdmin() &&
+        isValidId(categoryId) &&
+        isValidCategory(incoming()) &&
+        incoming().categoryId == categoryId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isAdmin() &&
+        isValidId(categoryId) &&
+        isValidCategory(incoming()) &&
+        incoming().categoryId == existing().categoryId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['categoryCode', 'categoryName', 'description', 'status', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    // 5. Warehouses
+    match /warehouses/{warehouseId} {
+      allow get: if isActiveUser() && isValidId(warehouseId);
+      allow list: if isActiveUser() && resource.data.status in ['active', 'inactive'];
+      allow create: if isAdmin() &&
+        isValidId(warehouseId) &&
+        isValidWarehouse(incoming()) &&
+        incoming().warehouseId == warehouseId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isAdmin() &&
+        isValidId(warehouseId) &&
+        isValidWarehouse(incoming()) &&
+        incoming().warehouseId == existing().warehouseId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['warehouseCode', 'warehouseName', 'address', 'description', 'manager', 'status', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    // 6. Warehouse Locations
+    match /warehouse_locations/{locationId} {
+      allow get: if isValidId(locationId) && canAccessWarehouse(existing().warehouseId);
+      allow list: if isAdmin() || (
+        isActiveUser() && (
+          userDoc().canAccessAllWarehouses == true ||
+          resource.data.warehouseId in userDoc().allowedWarehouseIds
+        )
+      );
+      allow create: if isAdmin() &&
+        isValidId(locationId) &&
+        isValidWarehouseLocation(incoming()) &&
+        incoming().locationId == locationId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        exists(/databases/$(database)/documents/warehouses/$(incoming().warehouseId));
+      allow update: if isAdmin() &&
+        isValidId(locationId) &&
+        isValidWarehouseLocation(incoming()) &&
+        incoming().locationId == existing().locationId &&
+        incoming().warehouseId == existing().warehouseId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['locationCode', 'locationName', 'zone', 'shelf', 'description', 'status', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    // 7. Inventory (Atomic Coupling to stock_transactions via getAfter/existsAfter)
+    match /inventory/{inventoryId} {
+      allow get: if isValidId(inventoryId) && canAccessWarehouse(existing().warehouseId);
+      allow list: if isAdmin() || (
+        isActiveUser() && (
+          userDoc().canAccessAllWarehouses == true ||
+          resource.data.warehouseId in userDoc().allowedWarehouseIds
+        )
+      );
+      allow create: if isActiveUser() &&
+        isValidId(inventoryId) &&
+        isValidInventory(incoming()) &&
+        canAccessWarehouse(incoming().warehouseId) &&
+        incoming().updatedAt == request.time &&
+        exists(/databases/$(database)/documents/products/$(incoming().productId)) &&
+        exists(/databases/$(database)/documents/warehouses/$(incoming().warehouseId)) &&
+        existsAfter(/databases/$(database)/documents/stock_transactions/$(incoming().lastTransactionId)) &&
+        getAfter(/databases/$(database)/documents/stock_transactions/$(incoming().lastTransactionId)).data.productId == incoming().productId &&
+        getAfter(/databases/$(database)/documents/stock_transactions/$(incoming().lastTransactionId)).data.warehouseId == incoming().warehouseId;
+
+      allow update: if isActiveUser() &&
+        isValidId(inventoryId) &&
+        isValidInventory(incoming()) &&
+        canAccessWarehouse(incoming().warehouseId) &&
+        incoming().productId == existing().productId &&
+        incoming().warehouseId == existing().warehouseId &&
+        incoming().locationId == existing().locationId &&
+        incoming().updatedAt == request.time &&
+        existsAfter(/databases/$(database)/documents/stock_transactions/$(incoming().lastTransactionId)) &&
+        getAfter(/databases/$(database)/documents/stock_transactions/$(incoming().lastTransactionId)).data.productId == incoming().productId &&
+        getAfter(/databases/$(database)/documents/stock_transactions/$(incoming().lastTransactionId)).data.warehouseId == incoming().warehouseId && (
+          isAdmin() ||
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'quantity', 'reservedQuantity', 'availableQuantity',
+            'minimumStock', 'lastTransactionId', 'updatedAt'
+          ])
+        );
+
+      allow delete: if false;
+    }
+
+    // 8. Stock Transactions (Append-Only Immutable Ledger)
+    match /stock_transactions/{transactionId} {
+      allow get: if isValidId(transactionId) && canAccessWarehouse(existing().warehouseId);
+      allow list: if isAdmin() || (
+        isActiveUser() && (
+          userDoc().canAccessAllWarehouses == true ||
+          resource.data.warehouseId in userDoc().allowedWarehouseIds
+        )
+      );
+      allow create: if isActiveUser() &&
+        isValidId(transactionId) &&
+        isValidStockTransaction(incoming()) &&
+        incoming().transactionId == transactionId &&
+        incoming().performedBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        canAccessWarehouse(incoming().warehouseId) && (
+          (incoming().transactionType == 'STOCK_IN' && hasPermission('canStockIn')) ||
+          (incoming().transactionType == 'STOCK_OUT' && hasPermission('canStockOut')) ||
+          (incoming().transactionType in ['TRANSFER_OUT', 'TRANSFER_IN'] && hasPermission('canTransfer')) ||
+          (incoming().transactionType in ['STOCK_ADJUSTMENT', 'STOCK_COUNT'] && (hasPermission('canAdjustStock') || hasPermission('canStockCount')))
+        );
+      allow update, delete: if false;
+    }
+
+    // 9. Stock Transfers (Multi-Step Workflow with Terminal State Locking)
+    match /stock_transfers/{transferId} {
+      allow get: if isValidId(transferId) && (
+        isAdmin() ||
+        canAccessWarehouse(existing().sourceWarehouseId) ||
+        canAccessWarehouse(existing().destinationWarehouseId)
+      );
+      allow list: if isAdmin() || (
+        isActiveUser() && (
+          userDoc().canAccessAllWarehouses == true ||
+          resource.data.sourceWarehouseId in userDoc().allowedWarehouseIds ||
+          resource.data.destinationWarehouseId in userDoc().allowedWarehouseIds
+        )
+      );
+      allow create: if isActiveUser() &&
+        hasPermission('canTransfer') &&
+        isValidId(transferId) &&
+        isValidStockTransfer(incoming()) &&
+        incoming().transferId == transferId &&
+        incoming().requestedBy == request.auth.uid &&
+        incoming().status in ['Draft', 'Pending', 'Approved'] &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        canAccessWarehouse(incoming().sourceWarehouseId) &&
+        exists(/databases/$(database)/documents/warehouses/$(incoming().sourceWarehouseId)) &&
+        exists(/databases/$(database)/documents/warehouses/$(incoming().destinationWarehouseId));
+
+      allow update: if isActiveUser() &&
+        isValidId(transferId) &&
+        isValidStockTransfer(incoming()) &&
+        incoming().transferId == existing().transferId &&
+        incoming().sourceWarehouseId == existing().sourceWarehouseId &&
+        incoming().destinationWarehouseId == existing().destinationWarehouseId &&
+        incoming().requestedBy == existing().requestedBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        !(existing().status in ['Completed', 'Rejected', 'Cancelled']) && (
+          isAdmin() || (
+            hasPermission('canApproveTransfer') &&
+            existing().status == 'Pending' &&
+            incoming().status in ['Approved', 'Rejected'] &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'approvedBy', 'note', 'updatedAt'])
+          ) || (
+            hasPermission('canTransfer') &&
+            canAccessWarehouse(existing().sourceWarehouseId) && (
+              (existing().status == 'Draft' && incoming().status in ['Draft', 'Pending', 'Cancelled'] && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'note', 'items', 'updatedAt'])) ||
+              (existing().status == 'Pending' && incoming().status == 'Cancelled' && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'note', 'updatedAt'])) ||
+              (existing().status == 'Approved' && incoming().status == 'In Transit' && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'shippedBy', 'note', 'updatedAt']))
+            )
+          ) || (
+            hasPermission('canTransfer') &&
+            canAccessWarehouse(existing().destinationWarehouseId) &&
+            existing().status == 'In Transit' &&
+            incoming().status == 'Completed' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'receivedBy', 'receivedByName', 'note', 'updatedAt'])
+          )
+        );
+
+      allow delete: if false;
+    }
+
+    // 10. Stock Counts (With Terminal State Locking)
+    match /stock_counts/{countId} {
+      allow get: if isValidId(countId) && canAccessWarehouse(existing().warehouseId);
+      allow list: if isAdmin() || (
+        isActiveUser() && (
+          userDoc().canAccessAllWarehouses == true ||
+          resource.data.warehouseId in userDoc().allowedWarehouseIds
+        )
+      );
+      allow create: if isActiveUser() &&
+        hasPermission('canStockCount') &&
+        isValidId(countId) &&
+        isValidStockCount(incoming()) &&
+        incoming().countId == countId &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().status in ['Draft', 'Submitted'] &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        canAccessWarehouse(incoming().warehouseId) &&
+        exists(/databases/$(database)/documents/warehouses/$(incoming().warehouseId));
+
+      allow update: if isActiveUser() &&
+        isValidId(countId) &&
+        isValidStockCount(incoming()) &&
+        incoming().countId == existing().countId &&
+        incoming().warehouseId == existing().warehouseId &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        !(existing().status in ['Approved', 'Rejected']) && (
+          isAdmin() || (
+            hasPermission('canStockCount') &&
+            canAccessWarehouse(existing().warehouseId) &&
+            existing().status == 'Draft' &&
+            incoming().status in ['Draft', 'Submitted'] &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['items', 'status', 'note', 'updatedAt'])
+          )
+        );
+
+      allow delete: if false;
+    }
+
+    // 11. Suppliers
+    match /suppliers/{supplierId} {
+      allow get: if isActiveUser() && isValidId(supplierId);
+      allow list: if isActiveUser() && resource.data.status in ['active', 'inactive'];
+      allow create: if isAdmin() &&
+        isValidId(supplierId) &&
+        isValidSupplier(incoming()) &&
+        incoming().supplierId == supplierId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isAdmin() &&
+        isValidId(supplierId) &&
+        isValidSupplier(incoming()) &&
+        incoming().supplierId == existing().supplierId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'supplierCode', 'supplierName', 'contactPerson', 'phone',
+          'email', 'address', 'taxId', 'note', 'status', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    // 12. Notifications
+    match /notifications/{notificationId} {
+      allow get: if isActiveUser() && isValidId(notificationId) && (
+        isAdmin() ||
+        existing().warehouseId == '' ||
+        canAccessWarehouse(existing().warehouseId)
+      );
+      allow list: if isAdmin() || (
+        isActiveUser() && (
+          userDoc().canAccessAllWarehouses == true ||
+          resource.data.warehouseId == '' ||
+          resource.data.warehouseId in userDoc().allowedWarehouseIds
+        )
+      );
+      allow create: if isActiveUser() &&
+        isValidId(notificationId) &&
+        isValidNotification(incoming()) &&
+        incoming().notificationId == notificationId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isActiveUser() &&
+        isValidId(notificationId) &&
+        isValidNotification(incoming()) &&
+        incoming().notificationId == existing().notificationId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['readBy', 'updatedAt'])
+        );
+      allow delete: if false;
+    }
+
+    // 13. Audit Logs (Append-Only Immutable History)
+    match /audit_logs/{auditId} {
+      allow get, list: if isAdmin();
+      allow create: if isActiveUser() &&
+        isValidId(auditId) &&
+        isValidAuditLog(incoming()) &&
+        incoming().auditId == auditId &&
+        incoming().userId == request.auth.uid &&
+        incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    // 14. System Settings
+    match /settings/{settingId} {
+      allow get: if isActiveUser() && isValidId(settingId);
+      allow list: if isAdmin();
+      allow create, update: if isAdmin() &&
+        isValidId(settingId) &&
+        isValidSettings(incoming()) &&
+        incoming().updatedBy == request.auth.uid &&
+        incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    // 15. Atomic Document Counters
+    match /counters/{counterId} {
+      allow get: if isActiveUser() && isValidId(counterId);
+      allow list: if isAdmin();
+      allow create: if isActiveUser() &&
+        isValidId(counterId) &&
+        isValidCounter(incoming()) &&
+        incoming().seq == 1 &&
+        incoming().updatedAt == request.time;
+      allow update: if isActiveUser() &&
+        isValidId(counterId) &&
+        isValidCounter(incoming()) &&
+        incoming().seq == existing().seq + 1 &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['seq', 'updatedAt']);
+      allow delete: if false;
+    }
+  }
+}

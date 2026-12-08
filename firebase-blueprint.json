@@ -1,0 +1,374 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "Factory WMS user account with role and warehouse access permissions",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "role": { "type": "string", "enum": ["ADMIN", "STAFF"] },
+        "status": { "type": "string", "enum": ["active", "inactive", "pending"] },
+        "department": { "type": "string", "maxLength": 100 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "canAccessAllWarehouses": { "type": "boolean" },
+        "allowedWarehouseIds": { "type": "array" },
+        "permissions": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "role", "status", "canAccessAllWarehouses", "allowedWarehouseIds", "permissions", "createdAt", "updatedAt"]
+    },
+    "UserInvite": {
+      "title": "UserInvite",
+      "description": "Admin-provisioned invitation mapping an email to an assigned role and warehouse access",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "role": { "type": "string", "enum": ["ADMIN", "STAFF"] },
+        "department": { "type": "string", "maxLength": 100 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "canAccessAllWarehouses": { "type": "boolean" },
+        "allowedWarehouseIds": { "type": "array" },
+        "permissions": { "type": "object" },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "displayName", "role", "canAccessAllWarehouses", "allowedWarehouseIds", "permissions", "createdBy", "createdAt", "updatedAt"]
+    },
+    "Product": {
+      "title": "Product",
+      "description": "Industrial product master record",
+      "type": "object",
+      "properties": {
+        "productId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "productCode": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "barcode": { "type": "string", "maxLength": 128 },
+        "qrCode": { "type": "string", "maxLength": 256 },
+        "productName": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "description": { "type": "string", "maxLength": 1000 },
+        "categoryId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "productType": { "type": "string", "enum": ["Raw Material", "Finished Goods", "Semi-Finished Goods", "Spare Parts", "Consumables", "Equipment"] },
+        "unit": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "costPrice": { "type": "number" },
+        "sellingPrice": { "type": "number" },
+        "minimumStock": { "type": "number" },
+        "imageUrl": { "type": "string", "maxLength": 1000 },
+        "status": { "type": "string", "enum": ["active", "inactive"] },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["productId", "productCode", "barcode", "qrCode", "productName", "categoryId", "productType", "unit", "costPrice", "minimumStock", "status", "createdBy", "createdAt", "updatedAt"]
+    },
+    "Category": {
+      "title": "Category",
+      "description": "Product category classification",
+      "type": "object",
+      "properties": {
+        "categoryId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "categoryCode": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "categoryName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "description": { "type": "string", "maxLength": 500 },
+        "status": { "type": "string", "enum": ["active", "inactive"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["categoryId", "categoryCode", "categoryName", "status", "createdAt", "updatedAt"]
+    },
+    "Warehouse": {
+      "title": "Warehouse",
+      "description": "Physical factory warehouse",
+      "type": "object",
+      "properties": {
+        "warehouseId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "warehouseCode": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "warehouseName": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "address": { "type": "string", "maxLength": 400 },
+        "description": { "type": "string", "maxLength": 500 },
+        "manager": { "type": "string", "maxLength": 120 },
+        "status": { "type": "string", "enum": ["active", "inactive"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["warehouseId", "warehouseCode", "warehouseName", "status", "createdAt", "updatedAt"]
+    },
+    "WarehouseLocation": {
+      "title": "WarehouseLocation",
+      "description": "Storage rack, zone, shelf, and bin inside a warehouse",
+      "type": "object",
+      "properties": {
+        "locationId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "warehouseId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "locationCode": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "locationName": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "zone": { "type": "string", "maxLength": 80 },
+        "shelf": { "type": "string", "maxLength": 80 },
+        "description": { "type": "string", "maxLength": 500 },
+        "status": { "type": "string", "enum": ["active", "inactive"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["locationId", "warehouseId", "locationCode", "locationName", "status", "createdAt", "updatedAt"]
+    },
+    "InventoryRecord": {
+      "title": "InventoryRecord",
+      "description": "Atomic stock balance per product, warehouse, and storage location",
+      "type": "object",
+      "properties": {
+        "productId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "warehouseId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "locationId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "quantity": { "type": "number" },
+        "reservedQuantity": { "type": "number" },
+        "availableQuantity": { "type": "number" },
+        "minimumStock": { "type": "number" },
+        "lastTransactionId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["productId", "warehouseId", "locationId", "quantity", "reservedQuantity", "availableQuantity", "minimumStock", "lastTransactionId", "updatedAt"]
+    },
+    "StockTransaction": {
+      "title": "StockTransaction",
+      "description": "Immutable stock movement ledger entry",
+      "type": "object",
+      "properties": {
+        "transactionId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "documentNumber": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "idempotencyKey": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "transactionType": { "type": "string", "enum": ["STOCK_IN", "STOCK_OUT", "TRANSFER_OUT", "TRANSFER_IN", "STOCK_ADJUSTMENT", "STOCK_COUNT"] },
+        "productId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "productCode": { "type": "string", "maxLength": 64 },
+        "productName": { "type": "string", "maxLength": 200 },
+        "warehouseId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "warehouseName": { "type": "string", "maxLength": 160 },
+        "locationId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "locationName": { "type": "string", "maxLength": 160 },
+        "quantityIn": { "type": "number" },
+        "quantityOut": { "type": "number" },
+        "previousBalance": { "type": "number" },
+        "newBalance": { "type": "number" },
+        "unit": { "type": "string", "maxLength": 40 },
+        "unitCost": { "type": "number" },
+        "lotNumber": { "type": "string", "maxLength": 80 },
+        "manufacturedDate": { "type": "string", "maxLength": 32 },
+        "expiryDate": { "type": "string", "maxLength": 32 },
+        "supplierId": { "type": "string", "maxLength": 128 },
+        "department": { "type": "string", "maxLength": 120 },
+        "purpose": { "type": "string", "maxLength": 300 },
+        "referenceDocId": { "type": "string", "maxLength": 128 },
+        "performedBy": { "type": "string", "maxLength": 128 },
+        "performedByName": { "type": "string", "maxLength": 120 },
+        "note": { "type": "string", "maxLength": 500 },
+        "attachmentUrl": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["transactionId", "documentNumber", "idempotencyKey", "transactionType", "productId", "warehouseId", "locationId", "quantityIn", "quantityOut", "previousBalance", "newBalance", "performedBy", "performedByName", "createdAt"]
+    },
+    "StockTransfer": {
+      "title": "StockTransfer",
+      "description": "Multi-item inter-warehouse stock transfer workflow",
+      "type": "object",
+      "properties": {
+        "transferId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "documentNumber": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "sourceWarehouseId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "sourceWarehouseName": { "type": "string", "maxLength": 160 },
+        "destinationWarehouseId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "destinationWarehouseName": { "type": "string", "maxLength": 160 },
+        "transferDate": { "type": "string", "maxLength": 32 },
+        "items": { "type": "array" },
+        "requestedBy": { "type": "string", "maxLength": 128 },
+        "requestedByName": { "type": "string", "maxLength": 120 },
+        "approvedBy": { "type": "string", "maxLength": 128 },
+        "shippedBy": { "type": "string", "maxLength": 128 },
+        "receivedBy": { "type": "string", "maxLength": 128 },
+        "receivedByName": { "type": "string", "maxLength": 120 },
+        "status": { "type": "string", "enum": ["Draft", "Pending", "Approved", "In Transit", "Completed", "Rejected", "Cancelled"] },
+        "note": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["transferId", "documentNumber", "sourceWarehouseId", "destinationWarehouseId", "transferDate", "items", "requestedBy", "requestedByName", "status", "createdAt", "updatedAt"]
+    },
+    "StockCount": {
+      "title": "StockCount",
+      "description": "Physical inventory stock count and reconciliation session",
+      "type": "object",
+      "properties": {
+        "countId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "documentNumber": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "warehouseId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "warehouseName": { "type": "string", "maxLength": 160 },
+        "countDate": { "type": "string", "maxLength": 32 },
+        "items": { "type": "array" },
+        "status": { "type": "string", "enum": ["Draft", "Submitted", "Approved", "Rejected"] },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdByName": { "type": "string", "maxLength": 120 },
+        "approvedBy": { "type": "string", "maxLength": 128 },
+        "approvedByName": { "type": "string", "maxLength": 120 },
+        "note": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["countId", "documentNumber", "warehouseId", "countDate", "items", "status", "createdBy", "createdByName", "createdAt", "updatedAt"]
+    },
+    "Supplier": {
+      "title": "Supplier",
+      "description": "Factory vendor and supplier master record",
+      "type": "object",
+      "properties": {
+        "supplierId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "supplierCode": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "supplierName": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "contactPerson": { "type": "string", "maxLength": 120 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "email": { "type": "string", "maxLength": 160 },
+        "address": { "type": "string", "maxLength": 400 },
+        "taxId": { "type": "string", "maxLength": 32 },
+        "note": { "type": "string", "maxLength": 500 },
+        "status": { "type": "string", "enum": ["active", "inactive"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["supplierId", "supplierCode", "supplierName", "status", "createdAt", "updatedAt"]
+    },
+    "Notification": {
+      "title": "Notification",
+      "description": "Low-stock and operational workflow notification",
+      "type": "object",
+      "properties": {
+        "notificationId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "type": { "type": "string", "enum": ["LOW_STOCK", "OUT_OF_STOCK", "TRANSFER_PENDING", "STOCK_COUNT_PENDING", "SYSTEM"] },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "message": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "severity": { "type": "string", "enum": ["info", "warning", "critical"] },
+        "productId": { "type": "string", "maxLength": 128 },
+        "warehouseId": { "type": "string", "maxLength": 128 },
+        "referenceId": { "type": "string", "maxLength": 128 },
+        "readBy": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["notificationId", "type", "title", "message", "severity", "readBy", "createdAt", "updatedAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable system audit log entry",
+      "type": "object",
+      "properties": {
+        "auditId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128 },
+        "userName": { "type": "string", "maxLength": 120 },
+        "action": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "collectionName": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "documentId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "oldData": { "type": "object" },
+        "newData": { "type": "object" },
+        "description": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["auditId", "userId", "userName", "action", "collectionName", "documentId", "description", "createdAt"]
+    },
+    "SystemSettings": {
+      "title": "SystemSettings",
+      "description": "Global factory and warehouse operational settings",
+      "type": "object",
+      "properties": {
+        "factoryName": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "logoUrl": { "type": "string", "maxLength": 1000 },
+        "address": { "type": "string", "maxLength": 400 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "docPrefixIn": { "type": "string", "minLength": 1, "maxLength": 16 },
+        "docPrefixOut": { "type": "string", "minLength": 1, "maxLength": 16 },
+        "docPrefixTransfer": { "type": "string", "minLength": 1, "maxLength": 16 },
+        "docPrefixCount": { "type": "string", "minLength": 1, "maxLength": 16 },
+        "units": { "type": "array" },
+        "currency": { "type": "string", "minLength": 1, "maxLength": 16 },
+        "dateFormat": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "lowStockAlertEnabled": { "type": "boolean" },
+        "requireTransferApproval": { "type": "boolean" },
+        "requireCountApproval": { "type": "boolean" },
+        "reportFooterNote": { "type": "string", "maxLength": 300 },
+        "updatedBy": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["factoryName", "docPrefixIn", "docPrefixOut", "docPrefixTransfer", "docPrefixCount", "units", "currency", "dateFormat", "lowStockAlertEnabled", "requireTransferApproval", "requireCountApproval", "updatedBy", "updatedAt"]
+    },
+    "Counter": {
+      "title": "Counter",
+      "description": "Atomic sequential document counter",
+      "type": "object",
+      "properties": {
+        "seq": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["seq", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/User" },
+      "description": "User accounts, roles, and allowed warehouse assignments"
+    },
+    "/user_invites/{inviteId}": {
+      "schema": { "$ref": "#/entities/UserInvite" },
+      "description": "Admin-created user invites keyed by email hash or safe email ID"
+    },
+    "/products/{productId}": {
+      "schema": { "$ref": "#/entities/Product" },
+      "description": "Factory product master catalog"
+    },
+    "/categories/{categoryId}": {
+      "schema": { "$ref": "#/entities/Category" },
+      "description": "Product categories"
+    },
+    "/warehouses/{warehouseId}": {
+      "schema": { "$ref": "#/entities/Warehouse" },
+      "description": "Multi-warehouse master records"
+    },
+    "/warehouse_locations/{locationId}": {
+      "schema": { "$ref": "#/entities/WarehouseLocation" },
+      "description": "Warehouse racks, zones, shelves, and bins"
+    },
+    "/inventory/{inventoryId}": {
+      "schema": { "$ref": "#/entities/InventoryRecord" },
+      "description": "Real-time stock balance keyed by productId__warehouseId__locationId"
+    },
+    "/stock_transactions/{transactionId}": {
+      "schema": { "$ref": "#/entities/StockTransaction" },
+      "description": "Append-only immutable stock movement ledger"
+    },
+    "/stock_transfers/{transferId}": {
+      "schema": { "$ref": "#/entities/StockTransfer" },
+      "description": "Multi-item inter-warehouse stock transfers"
+    },
+    "/stock_counts/{countId}": {
+      "schema": { "$ref": "#/entities/StockCount" },
+      "description": "Physical stock count and approval records"
+    },
+    "/suppliers/{supplierId}": {
+      "schema": { "$ref": "#/entities/Supplier" },
+      "description": "Supplier master directory"
+    },
+    "/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/Notification" },
+      "description": "Low-stock and operational alerts"
+    },
+    "/audit_logs/{auditId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Immutable audit log entries"
+    },
+    "/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/SystemSettings" },
+      "description": "Global factory WMS settings"
+    },
+    "/counters/{counterId}": {
+      "schema": { "$ref": "#/entities/Counter" },
+      "description": "Atomic sequential document counters"
+    }
+  }
+}

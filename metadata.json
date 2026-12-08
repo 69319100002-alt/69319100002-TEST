@@ -1,0 +1,6 @@
+{
+  "name": "Factory Inventory & Warehouse Management System",
+  "description": "ระบบบริหารจัดการสต็อกและคลังสินค้าสำหรับโรงงานอุตสาหกรรม รองรับหลายคลังสินค้า เชื่อมต่อ Firebase Real-time",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
